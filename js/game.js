@@ -682,6 +682,25 @@ function drawBG(idx) {
   g.addColorStop(0, 'rgba(30,14,4,0)'); g.addColorStop(1, 'rgba(30,14,4,.35)');
   ctx.fillStyle = g; ctx.fillRect(0, GROUND - 40, W, H);
 }
+function drawAmbience() {
+  const t = S.t, id = S.stageIdx;
+  ctx.save();
+  if (id === 3) { // campfire flames and embers
+    const fx = 440 - (P.x - W / 2) / W * 36, fy = 420;
+    ctx.globalCompositeOperation = 'lighter';
+    const gl = ctx.createRadialGradient(fx, fy - 40, 5, fx, fy - 40, 190 + Math.sin(t * 11) * 12);
+    gl.addColorStop(0, 'rgba(255,140,40,.28)'); gl.addColorStop(1, 'rgba(255,120,20,0)'); ctx.fillStyle = gl; ctx.fillRect(fx - 220, fy - 260, 440, 340);
+    for (let i = 0; i < 7; i++) {
+      const x = fx + (i - 3) * 13, hh = 48 + Math.sin(t * 9 + i * 2.3) * 16 - Math.abs(i - 3) * 8, lean = Math.sin(t * 6 + i) * 9;
+      ctx.fillStyle = 'rgba(255,' + (110 + (i % 3) * 45) + ',20,.28)';
+      ctx.beginPath(); ctx.moveTo(x - 10, fy); ctx.quadraticCurveTo(x - 10, fy - hh * .5, x + lean, fy - hh); ctx.quadraticCurveTo(x + 12, fy - hh * .4, x + 10, fy); ctx.fill();
+    }
+    for (let i = 0; i < 22; i++) { const k = (t * (.25 + (i % 5) * .05) + i * .137) % 1; ctx.fillStyle = `rgba(255,190,80,${1 - k})`; ctx.fillRect(fx + Math.sin(i * 7 + t * 2) * (20 + k * 60), fy - 30 - k * 250, 3, 3); }
+  } else { // drifting dust
+    for (let i = 0; i < 26; i++) { const x = (i * 149 + t * (40 + (i % 4) * 22)) % (W + 60) - 30, y = 330 + (i * 47) % 160 + Math.sin(t * 2 + i) * 6; ctx.fillStyle = `rgba(245,215,160,${.22 + (i % 3) * .1})`; ctx.beginPath(); ctx.arc(x, y, 1.5 + (i % 3), 0, 7); ctx.fill(); }
+  }
+  ctx.restore();
+}
 function drawCover(c) {
   const d = COVER[c.k], img = IMG[d.img];
   spr(img, c.x, GROUND + 6, c.h, c.k === 'tnt' && Math.sin(S.t * 8) > 0.9 ? { flash: 0.25 } : {});
@@ -689,7 +708,13 @@ function drawCover(c) {
 function drawEnemy(e) {
   const t = S.t;
   switch (e.type) {
-    case 'snake': shadow(e.x, GROUND + 2, 28); spr(e.spr, e.x, e.y + 4, e.dh, { flip: e.flip, rot: Math.sin(e.coil) * 0.1, sx: 1 + Math.sin(e.coil * 2) * 0.05, flash: e.flash }); break;
+    case 'snake': {
+      shadow(e.x, GROUND + 2, 28);
+      const near = Math.abs(P.x - e.x) < 130, lunge = near ? Math.max(0, Math.sin(S.t * 9 + e.coil)) : 0;
+      ctx.save(); ctx.translate(e.x, e.y + 4); ctx.scale(1 + lunge * .12, 1 - lunge * .08);
+      Rig.wave(ctx, e.spr, (e.flip ? 1 : -1) * lunge * 8, 0, e.dh, { flip: e.flip, flash: e.flash, white: whiteOf(e.spr) }, e.coil, 9);
+      ctx.restore(); break;
+    }
     case 'weed': {
       shadow(e.x, GROUND + 2, 36 - (GROUND - e.y) * 0.05, 0.25 * clamp(1 - (GROUND - e.y) / 250, 0.3, 1));
       const sq = clamp(1 + e.vy / 2500, 0.85, 1.15);
@@ -697,9 +722,11 @@ function drawEnemy(e) {
     }
     case 'eagle': {
       shadow(e.x, GROUND + 2, 30, 0.15);
-      const fl = 0.84 + 0.16 * Math.abs(Math.sin(t * (e.st === 'dive' ? 22 : 12)));
       const rot = e.st === 'dive' ? Math.atan2(e.dvy, Math.abs(e.dvx)) * 0.55 * (e.dvx < 0 ? -1 : 1) : 0;
-      spr(e.spr, e.x, e.y - e.dh / 2, e.dh, { ay: 0.5, rot, sy: fl, flip: e.flip, flash: e.flash });
+      const dive = e.st === 'dive', w = Math.sin(e.t * (dive ? 26 : 13));
+      const flap = dive ? -.55 + w * .08 : w * .55;
+      Rig.draw(ctx, 'eagle', e.x, e.y - e.dh / 2 + (dive ? 0 : -w * 5), e.dh, { ay: 0.5, rot, flip: e.flip, flash: e.flash },
+        { wingL: { rot: flap, sx: 1 - Math.abs(flap) * .18 }, wingR: { rot: -flap, sx: 1 - Math.abs(flap) * .18 }, body: { rot: w * .03 } });
       if (e.st === 'aim') { ctx.save(); ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 30); text('!', e.x, e.y - e.dh - 4, 30, { align: 'center', fill: '#ff5a3a' }); ctx.restore(); }
       break;
     }
@@ -707,13 +734,19 @@ function drawEnemy(e) {
       if (e.wait > 0) break;
       shadow(e.x, GROUND + 4, 56);
       const b = Math.sin(t * 22);
-      spr(e.spr, e.x, GROUND + 6 + b * 2, e.dh, { flip: e.flip, rot: b * 0.02, sy: 1 + b * 0.015, flash: e.flash }); break;
+      const g = e.t * 17, leg = o => ({ rot: Math.sin(g + o) * .36, dy: -Math.max(0, Math.cos(g + o)) * .04 });
+      Rig.draw(ctx, 'cowboy_riding_horse', e.x, GROUND + 4 + Math.abs(b) * -6, e.dh, { flip: e.flip, rot: Math.sin(g) * 0.04, flash: e.flash },
+        { hindA: leg(0), hindB: leg(1.2), foreA: leg(3.1), body: { rot: Math.sin(g) * .025 }, man: { rot: Math.sin(g * .5) * .04, dy: -Math.abs(Math.cos(g)) * .025 } }); break;
     }
     case 'boss': {
-      const fade = IMG.boss_fade || e.spr;
       shadow(e.x, GROUND + 6, 120, 0.3);
       const br = Math.sin(e.bob * 3);
-      spr(fade, e.x, e.y + br * 3, e.dh, { flip: e.flip, sy: 1 + br * 0.012, flash: e.flash, rot: e.pend ? Math.sin(t * 40) * 0.012 : 0 });
+      const wind = e.pend ? clamp(1 - e.pend.t / .65, 0, 1) : 0, rage = e.phase === 2 ? 1 : 0, walk = e.st === 'enter' ? 1 : 0;
+      Rig.draw(ctx, 'outfit_bandit_hunter', e.x, e.y + br * 3 - Math.abs(Math.sin(e.t * 8)) * 7 * walk, e.dh, { flip: e.flip, flash: e.flash * .35 }, {
+        torso: { rot: Math.sin(e.bob * 1.7) * .025 - wind * .05, sy: 1 + br * .016 },
+        head: { rot: Math.sin(e.bob * 2.1) * .06 + wind * .10 + Math.sin(t * 40) * .02 * rage, dy: br * .006 },
+        armL: { rot: -wind * .22 + br * .025, dy: -wind * .05 },
+        armR: { rot: wind * .22 - br * .025, dy: -wind * .05 } });
       if (e.t % 0.12 < 0.017) addP({ x: e.x + rand(-80, 80), y: GROUND + 8, vx: rand(-30, 30), vy: rand(-40, -10), life: .5, size: rand(8, 16), color: '#b99a6a', g: -20, drag: 1 });
       if (e.pend) {
         ctx.save(); ctx.globalAlpha = 0.45 + 0.4 * Math.sin(t * 30);
@@ -727,22 +760,51 @@ function drawEnemy(e) {
   }
 }
 function drawSheriff(e) {
-  spr(e.spr, e.x, e.y, e.dh, { flip: e.flip, flash: e.flash });
+  const kick = e.shotFlash > 0 ? e.shotFlash / .1 : 0, br = Math.sin(e.t * 3);
+  Rig.draw(ctx, 'outfit_sheriff', e.x, e.y, e.dh, { flip: e.flip, flash: e.flash * .35 }, {
+    torso: { rot: Math.sin(e.t * 2) * .02 - kick * .05, sy: 1 + br * .012 },
+    head: { rot: e.st === 'aim' ? .06 : Math.sin(e.t * 4) * .09, dy: br * .006 },
+    arm: { rot: (e.st === 'aim' ? -.10 : .04) - kick * .22 } });
   if (e.shotFlash > 0) { ctx.save(); ctx.fillStyle = '#fff2c0'; ctx.beginPath(); ctx.arc(e.x + (P.x < e.x ? -34 : 34), e.y - 38, 14, 0, 7); ctx.fill(); ctx.restore(); }
   if (e.st === 'aim' && !e.shot) { ctx.save(); ctx.globalAlpha = 0.6 + 0.4 * Math.sin(S.t * 30); text('!', e.x, e.y - e.dh - 2, 28, { align: 'center', fill: '#ff5a3a' }); ctx.restore(); }
+}
+function heroPose(speed, air, time, aim, recoil) {
+  const pose = {}, br = Math.sin(time * 3);
+  if (air) {
+    const up = air < 0;
+    pose.legL = { rot: up ? .42 : .16, dy: up ? -.045 : -.01 };
+    pose.legR = { rot: up ? -.30 : -.20, dy: up ? -.02 : -.005 };
+    pose.torso = { rot: up ? .03 : -.02 };
+    pose.head = { rot: up ? -.08 : .07, dy: up ? 0 : -.008 };
+  } else if (speed > .12) {
+    const c = time * 15, a = Math.sin(c), lift = Math.cos(c);
+    pose.legL = { rot: a * .30, dy: -Math.max(0, lift) * .06 };
+    pose.legR = { rot: -a * .30, dy: -Math.max(0, -lift) * .06 };
+    pose.torso = { rot: .06 + a * .03, dy: -Math.abs(a) * .012 };
+    pose.head = { rot: -a * .05, dy: Math.abs(lift) * .008 };
+  } else {
+    pose.torso = { sy: 1 + br * .012 };
+    pose.head = { rot: Math.sin(time * 1.3) * .045, dy: br * .004 };
+  }
+  pose.arm = { rot: aim + br * .025 - recoil * .45, dx: -recoil * .045 };
+  return pose;
 }
 function drawPlayer() {
   let sx = 1, sy = 1, rot = 0, bob = 0, alpha;
   if (P.dead) rot = P.rot;
   else if (!P.ground) { if (P.vy < 0) { sx = 0.94; sy = 1.07; } else { sx = 1.04; sy = 0.96; } }
-  else if (Math.abs(P.vx) > 40) { const s = Math.sin(P.anim * 15); bob = -Math.abs(s) * 6; rot = s * 0.05 + (P.vx / 285) * 0.05; sy = 1 + Math.abs(s) * 0.03; }
-  else { sy = 1 + Math.sin(P.anim * 3) * 0.015; sx = 1 / sy; }
+  else if (Math.abs(P.vx) > 40) { bob = -Math.abs(Math.sin(P.anim * 15)) * 5; rot = (P.vx / 285) * 0.06; }
   if (P.land > 0) { sy *= 0.92; sx *= 1.06; }
   if (P.shootAnim > 0) rot -= P.face * 0.07 * (P.shootAnim / 0.14);
   if (P.inv > 0 && !P.dead && P.inv < 50 && Math.floor(S.t * 20) % 2) alpha = 0.45;
   const gy = P.dead ? GROUND : floorBelow();
   shadow(P.x, gy + 2, 34 - Math.min(14, (gy - P.y) * 0.08), clamp(0.3 - (gy - P.y) / 700, 0.08, 0.3));
-  spr(IMG.main_hero, P.x, P.y + bob, 148, { flip: P.face < 0, rot, sx, sy, alpha, flash: P.rapid > 0 && Math.sin(S.t * 14) > 0.6 ? 0.18 : 0 });
+  let aim = 0;
+  if (mouse.active && S.t - mouse.t < 4) aim = clamp(Math.atan2(mouse.y - (P.y - 106), Math.max(20, Math.abs(mouse.x - P.x))), -.55, .55) * .8;
+  const recoil = P.shootAnim > 0 ? P.shootAnim / 0.14 : 0;
+  if (P.reload > 0) aim = .45 + Math.sin(S.t * 30) * .12;
+  Rig.draw(ctx, 'main_hero', P.x, P.y + bob, 148, { flip: P.face < 0, rot, sx, sy, alpha, flash: P.rapid > 0 && Math.sin(S.t * 14) > 0.6 ? 0.18 : 0 },
+    heroPose(Math.abs(P.vx) / 285, P.ground || P.dead ? 0 : Math.sign(P.vy) || 1, P.anim, aim, recoil));
 }
 function floorBelow() {
   let f = GROUND; for (const c of covers) if (Math.abs(P.x - c.x) < c.w / 2 + 8 && P.y <= GROUND - c.h + 6) f = Math.min(f, GROUND - c.h); return f;
@@ -791,11 +853,12 @@ function drawPickups() {
     const [n, h] = m[p.k], bob = Math.sin(p.t * 5) * 3;
     ctx.save(); const g = ctx.createRadialGradient(p.x, p.y - h / 2, 2, p.x, p.y - h / 2, 34); g.addColorStop(0, 'rgba(255,240,170,.55)'); g.addColorStop(1, 'rgba(255,240,170,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y - h / 2, 34, 0, 7); ctx.fill(); ctx.restore();
-    spr(IMG[n], p.x, p.y + bob, h);
+    spr(IMG[n], p.x, p.y + bob, h, p.k === 'coin' ? { sx: Math.max(.15, Math.abs(Math.cos(p.t * 6))) } : { rot: Math.sin(p.t * 4) * .15 });
   }
 }
 function drawScene() {
   drawBG(S.stageIdx);
+  drawAmbience();
   for (const e of enemies) if (e.type === 'sheriff') drawSheriff(e);
   for (const c of covers) drawCover(c);
   for (const e of enemies) if (e.type !== 'sheriff') drawEnemy(e);
@@ -866,7 +929,8 @@ function drawTitle() {
   spr(IMG.wanted_poster, 855, 100, 215, { ay: 0, rot: Math.sin(t * 1.6) * 0.04 });
   ctx.save(); ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(855, 0); ctx.lineTo(855, 104); ctx.stroke(); ctx.restore();
   shadow(200, GROUND + 2, 70);
-  spr(IMG.main_hero, 200, GROUND + Math.sin(t * 3) * 2, 330, { sy: 1 + Math.sin(t * 3) * 0.01 });
+  const spin = Math.max(0, Math.sin(t * 1.1));
+  Rig.draw(ctx, 'main_hero', 200, GROUND, 330, {}, heroPose(0, 0, t, -spin * spin * .35, 0));
   spr(IMG.cowboy_hat, 505, 96, 66, { ay: 1, rot: -0.2 + Math.sin(t * 2) * 0.03 });
   text('COWBOY', 505, 200, 92, { align: 'center', fill: '#f7e2b0', lw: 14 });
   text('SHOWDOWN', 505, 280, 62, { align: 'center', fill: '#ff9d3a', lw: 11 });
@@ -990,6 +1054,7 @@ window.__CS = { step, S, P, get enemies() { return enemies; }, STAGES, resetStag
 resize();
 Promise.race([loadAssets(), new Promise(r => setTimeout(r, 15000))]).then(() => {
   if (IMG.outfit_bandit_hunter) IMG.boss_fade = fadeBottom(IMG.outfit_bandit_hunter, 0.22);
+  for (const k of Rig.keys) Rig.build(k, k === 'outfit_bandit_hunter' ? IMG.boss_fade : IMG[k]);
   document.getElementById('loading').remove();
   S.state = 'title'; last = performance.now();
   if (params.get('stage')) { newGame(); resetStage(+params.get('stage') - 1); }
