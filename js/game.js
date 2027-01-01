@@ -4,6 +4,8 @@
 const W = 960, H = 540, GROUND = 482, G = 2300;
 const FONT = '"Rye","Rockwell Extra Bold","Rockwell","Georgia",serif';
 const canvas = document.getElementById('game');
+const NEW_HERO = new URLSearchParams(location.search).get('hero') === 'new';
+const GUN_X = NEW_HERO ? 58 : 46, GUN_Y = NEW_HERO ? 86 : 126;
 const ctx = canvas.getContext('2d');
 
 // ------------------------------------------------------------ assets
@@ -298,7 +300,7 @@ function updateSpawner(dt) {
 
 // ------------------------------------------------------------ player
 function aimDir() {
-  const mx = P.x + P.face * 46, my = P.y - 126;
+  const mx = P.x + P.face * GUN_X, my = P.y - GUN_Y;
   if (mouse.active && S.t - mouse.t < 4) {
     const a = Math.atan2(mouse.y - my, mouse.x - mx);
     P.face = Math.cos(a) >= 0 ? 1 : -1; return a;
@@ -317,7 +319,7 @@ function aimDir() {
 function shoot() {
   if (P.cool > 0 || P.reload > 0 || P.dead) return;
   if (P.ammo <= 0) { startReload(); return; }
-  const a = aimDir(), mx = P.x + P.face * 46, my = P.y - 126;
+  const a = aimDir(), mx = P.x + P.face * GUN_X, my = P.y - GUN_Y;
   bullets.push({ x: mx, y: my, vx: Math.cos(a) * 980, vy: Math.sin(a) * 980, life: 1.1, a });
   P.cool = P.rapid > 0 ? 0.11 : 0.2; P.shootAnim = 0.14; if (P.rapid <= 0) P.ammo--;
   Sound.fx.shoot(); shake(1.5);
@@ -803,6 +805,13 @@ function drawPlayer() {
   if (mouse.active && S.t - mouse.t < 4) aim = clamp(Math.atan2(mouse.y - (P.y - 106), Math.max(20, Math.abs(mouse.x - P.x))), -.55, .55) * .8;
   const recoil = P.shootAnim > 0 ? P.shootAnim / 0.14 : 0;
   if (P.reload > 0) aim = .45 + Math.sin(S.t * 30) * .12;
+  if (NEW_HERO) {
+    const mode = P.dead ? 'dead' : !P.ground ? (P.vy < 0 ? 'jump' : 'fall') : Math.abs(P.vx) > 40 ? 'run' : 'idle';
+    const ang = mouse.active && S.t - mouse.t < 4 ? clamp(Math.atan2(mouse.y - (P.y - GUN_Y), Math.max(20, Math.abs(mouse.x - P.x))), -.9, .7) : 0;
+    Toon.draw(ctx, P.x, P.y, 156, { flip: P.face < 0, rot: P.dead ? P.rot : 0, sx: P.land > 0 ? 1.06 : 1, sy: P.land > 0 ? .92 : 1, alpha },
+      { mode, t: P.anim, aim: ang, recoil, reload: P.reload > 0 });
+    return;
+  }
   Rig.draw(ctx, 'main_hero', P.x, P.y + bob, 148, { flip: P.face < 0, rot, sx, sy, alpha, flash: P.rapid > 0 && Math.sin(S.t * 14) > 0.6 ? 0.18 : 0 },
     heroPose(Math.abs(P.vx) / 285, P.ground || P.dead ? 0 : Math.sign(P.vy) || 1, P.anim, aim, recoil));
 }
